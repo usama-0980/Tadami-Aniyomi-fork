@@ -606,7 +606,7 @@ private fun ComickTopBar(
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(colors.cardBackground)
-                    .border(1.dp, colors.cardBorder, CircleShape),
+                    .border(1.dp, colors.divider, CircleShape),
             ) {
                 Icon(
                     imageVector = Icons.Default.Refresh,
@@ -624,7 +624,7 @@ private fun ComickTopBar(
                 .height(44.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.cardBackground)
-                .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
+                .border(1.dp, colors.divider, RoundedCornerShape(14.dp))
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -694,7 +694,7 @@ private fun ComickTopBar(
                             .background(bgColor)
                             .border(
                                 width = 1.dp,
-                                color = if (selected) colors.accent else colors.cardBorder,
+                                color = if (selected) colors.accent else colors.divider,
                                 shape = RoundedCornerShape(10.dp),
                             )
                             .clickable { onSelectFilter(filter) }
@@ -774,7 +774,7 @@ private fun ComickFeaturedCarousel(
                     .height(184.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(colors.cardBackground)
-                    .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
+                    .border(1.dp, colors.divider, RoundedCornerShape(18.dp))
                     .clickable { onItemClick(item) },
             ) {
                 // Blurred backdrop cover
@@ -945,7 +945,7 @@ private fun ComickContinueReadingSection(
                             .aspectRatio(0.70f)
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.cardBackground)
-                            .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp)),
+                            .border(1.dp, colors.divider, RoundedCornerShape(12.dp)),
                     ) {
                         AsyncImage(
                             model = item.coverData,
@@ -1003,7 +1003,7 @@ private fun ComickLatestUpdatesCard(
             .padding(horizontal = 16.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(colors.cardBackground)
-            .border(1.dp, colors.cardBorder, RoundedCornerShape(16.dp)),
+            .border(1.dp, colors.divider, RoundedCornerShape(16.dp)),
     ) {
         items.forEachIndexed { index, item ->
             Row(
@@ -1022,7 +1022,7 @@ private fun ComickLatestUpdatesCard(
                         .width(46.dp)
                         .height(64.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(colors.cardBorder.copy(alpha = 0.3f)),
+                        .background(colors.divider.copy(alpha = 0.3f)),
                 )
 
                 Column(
@@ -1102,7 +1102,7 @@ private fun ComickLatestUpdatesCard(
 
             if (index < items.lastIndex) {
                 HorizontalDivider(
-                    color = colors.cardBorder.copy(alpha = 0.6f),
+                    color = colors.divider.copy(alpha = 0.6f),
                     thickness = 0.5.dp,
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
@@ -1136,7 +1136,7 @@ private fun ComickPopularGridRow(
                         .aspectRatio(0.70f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(colors.cardBackground)
-                        .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp)),
+                        .border(1.dp, colors.divider, RoundedCornerShape(12.dp)),
                 ) {
                     AsyncImage(
                         model = item.coverData,
@@ -1285,7 +1285,7 @@ private fun ComickEmptyHomeCard(
             .padding(horizontal = 16.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(colors.cardBackground)
-            .border(1.dp, colors.cardBorder, RoundedCornerShape(18.dp))
+            .border(1.dp, colors.divider, RoundedCornerShape(18.dp))
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
