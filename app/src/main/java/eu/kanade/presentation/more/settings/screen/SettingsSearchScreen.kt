@@ -527,11 +527,7 @@ private val settingScreens = listOf(
 )
 
 internal fun settingsSearchRouteScreens(includePlayerSettings: Boolean): List<VoyagerScreen> {
-    return if (includePlayerSettings) {
-        settingScreens + playerSettingScreens
-    } else {
-        settingScreens
-    }
+    return settingScreens
 }
 
 private data class SettingsData(

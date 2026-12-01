@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -69,15 +68,20 @@ internal class MediaModesStep : OnboardingStep {
         val showMangaPref = uiPreferences.showMangaSection()
         val showNovelPref = uiPreferences.showNovelSection()
 
-        val showAnime by showAnimePref.collectAsState()
         val showManga by showMangaPref.collectAsState()
         val showNovel by showNovelPref.collectAsState()
 
         val colors = AuroraTheme.colors
 
-        // Enforce that at least one is complete
-        LaunchedEffect(showAnime, showManga, showNovel) {
-            _isComplete = showAnime || showManga || showNovel
+        // Keep anime disabled and enforce at least Manga or Novel enabled
+        LaunchedEffect(showManga, showNovel) {
+            if (showAnimePref.get()) {
+                showAnimePref.set(false)
+            }
+            if (!showManga && !showNovel) {
+                showMangaPref.set(true)
+            }
+            _isComplete = showManga || showNovel
         }
 
         Column(
@@ -100,26 +104,13 @@ internal class MediaModesStep : OnboardingStep {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 MediaModeCard(
-                    title = stringResource(MR.strings.onboarding_media_modes_anime),
-                    subtitle = stringResource(MR.strings.onboarding_media_modes_anime_subtitle),
-                    icon = Icons.Default.PlayCircle,
-                    selected = showAnime,
-                    onClick = {
-                        val nextVal = !showAnime
-                        if (nextVal || showManga || showNovel) {
-                            showAnimePref.set(nextVal)
-                        }
-                    },
-                )
-
-                MediaModeCard(
                     title = stringResource(MR.strings.onboarding_media_modes_manga),
                     subtitle = stringResource(MR.strings.onboarding_media_modes_manga_subtitle),
                     icon = Icons.Default.Book,
                     selected = showManga,
                     onClick = {
                         val nextVal = !showManga
-                        if (showAnime || nextVal || showNovel) {
+                        if (nextVal || showNovel) {
                             showMangaPref.set(nextVal)
                         }
                     },
@@ -132,7 +123,7 @@ internal class MediaModesStep : OnboardingStep {
                     selected = showNovel,
                     onClick = {
                         val nextVal = !showNovel
-                        if (showAnime || showManga || nextVal) {
+                        if (showManga || nextVal) {
                             showNovelPref.set(nextVal)
                         }
                     },

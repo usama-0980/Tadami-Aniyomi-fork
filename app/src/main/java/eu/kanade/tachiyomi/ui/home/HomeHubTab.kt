@@ -2,8 +2,6 @@ package eu.kanade.tachiyomi.ui.home
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
@@ -28,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,20 +44,14 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,8 +89,6 @@ import eu.kanade.domain.ui.model.HomeHeaderLayoutSpec
 import eu.kanade.domain.ui.model.HomeHeroCtaMode
 import eu.kanade.domain.ui.model.HomeHubRecentCardMode
 import eu.kanade.domain.ui.model.HomeStreakCounterStyle
-import eu.kanade.presentation.components.TabContent
-import eu.kanade.presentation.components.TabbedScreenAurora
 import eu.kanade.presentation.entries.components.aurora.AuroraGlassCtaSurface
 import eu.kanade.presentation.entries.components.aurora.AuroraHeroCtaMode
 import eu.kanade.presentation.theme.AuroraColors
@@ -109,14 +98,7 @@ import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.ui.home.components.AnimatedNicknameOverlay
 import eu.kanade.tachiyomi.ui.home.components.NicknameBadgeDecorator
 import eu.kanade.tachiyomi.ui.home.components.isTreasury
-import eu.kanade.tachiyomi.util.system.DeviceUtil
-import kotlinx.collections.immutable.toPersistentList
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.achievement.UnlockableManager
@@ -131,7 +113,6 @@ import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.time.LocalDate
 import kotlin.math.roundToInt
-import android.graphics.Color as AndroidColor
 
 internal enum class HomeHubSection {
     Anime,
@@ -802,733 +783,84 @@ object HomeHubTab : Tab {
     @Composable
     override fun Content() {
         var hasReportedDrawn by remember { mutableStateOf(false) }
+        val context = LocalContext.current
+        val navigator = cafe.adriel.voyager.navigator.LocalNavigator.currentOrThrow
 
-        val showAnimeSection by uiPreferences.showAnimeSection().collectAsStateWithLifecycle()
         val showMangaSection by uiPreferences.showMangaSection().collectAsStateWithLifecycle()
         val showNovelSection by uiPreferences.showNovelSection().collectAsStateWithLifecycle()
 
-        val sections = remember(showAnimeSection, showMangaSection, showNovelSection) {
-            buildList {
-                if (showAnimeSection) add(HomeHubSection.Anime)
-                if (showMangaSection) add(HomeHubSection.Manga)
-                if (showNovelSection) add(HomeHubSection.Novel)
-            }.ifEmpty { listOf(HomeHubSection.Anime) }
-        }
-
-        val homeHubLastSectionPreference = remember { userProfilePreferences.homeHubLastSection() }
-        val initialSelectedSection = remember(sections) {
-            HomeHubSection.fromKey(homeHubLastSectionPreference.get())
-                .takeIf { it in sections }
-                ?: sections.first()
-        }
-        var selectedSection by rememberSaveable { mutableStateOf(initialSelectedSection) }
-
-        LaunchedEffect(sections) {
-            if (selectedSection !in sections) {
-                selectedSection = HomeHubSection.fromKey(homeHubLastSectionPreference.get())
-                    .takeIf { it in sections }
-                    ?: sections.first()
-            }
-        }
-        LaunchedEffect(selectedSection) {
-            val key = selectedSection.key
-            if (homeHubLastSectionPreference.get() != key) {
-                homeHubLastSectionPreference.set(key)
-            }
-        }
-
-        var animeSearchQuery by rememberSaveable { mutableStateOf<String?>(null) }
-        var mangaSearchQuery by rememberSaveable { mutableStateOf<String?>(null) }
-        var novelSearchQuery by rememberSaveable { mutableStateOf<String?>(null) }
-        val scope = rememberCoroutineScope()
-        var currentStreak by remember { mutableIntStateOf(userProfilePreferences.lastKnownStreak().get()) }
-
-        val profileSection = resolveHomeHubProfileSection(sections, selectedSection)
-        val animeScreenModel = HomeHubTab.rememberScreenModel { HomeHubScreenModel() }
         val mangaScreenModel = HomeHubTab.rememberScreenModel { MangaHomeHubScreenModel() }
         val novelScreenModel = HomeHubTab.rememberScreenModel { NovelHomeHubScreenModel() }
-
-        val profileScreenModel = when (profileSection) {
-            HomeHubSection.Anime -> animeScreenModel
-            HomeHubSection.Manga -> mangaScreenModel
-            HomeHubSection.Novel -> novelScreenModel
-        }
-        // Narrow header projection: content updates (history/discovery/recent) inside the active
-        // ScreenModel must not recompose HomeHubTab, TabbedScreenAurora, or the HorizontalPager.
-        val headerSnapshotFlow = remember(profileScreenModel) {
-            profileScreenModel.state
-                .map { it.toHeaderSnapshot() }
-                .distinctUntilChanged()
-        }
-        val headerState by headerSnapshotFlow.collectAsStateWithLifecycle(
-            initialValue = profileScreenModel.state.value.toHeaderSnapshot(),
-        )
-        val headerUserName = headerState.userName
-        val headerDisplayUserName = headerUserName.ifBlank { resolveHomeHubDefaultNickname(profileSection) }
-        val headerUserAvatar = headerState.userAvatar
-        val headerGreeting = headerState.greeting
-        val headerGreetingReady = headerState.greetingReady
-
-        // Note: defer flag log is emitted from the early declaration point in first composition
-        // (actual value becomes true on next recompose)
-
-        LaunchedEffect(Unit) {
-            userProfilePreferences.migrateGreetingDefaultsV026IfNeeded()
-        }
-        LaunchedEffect(Unit) {
-            activityDataRepository.getActivityData(days = 365)
-                .collectLatest { activities ->
-                    val calculatedStreak = calculateHomeOpenStreak(activities)
-                    if (currentStreak != calculatedStreak) {
-                        currentStreak = calculatedStreak
-                        userProfilePreferences.lastKnownStreak().set(calculatedStreak)
-                    }
-                }
+        val updatesModel = HomeHubTab.rememberScreenModel {
+            eu.kanade.tachiyomi.ui.home.comick.ComickHomeUpdatesModel()
         }
 
-        val isNameEdited by userProfilePreferences.nameEdited().collectAsStateWithLifecycle()
-        val showHomeGreeting by userProfilePreferences.showHomeGreeting().collectAsStateWithLifecycle()
-        val showHomeStreak by userProfilePreferences.showHomeStreak().collectAsStateWithLifecycle()
+        val mangaState by mangaScreenModel.state.collectAsStateWithLifecycle()
+        val novelState by novelScreenModel.state.collectAsStateWithLifecycle()
+        val updatesState by updatesModel.state.collectAsStateWithLifecycle()
 
-        val homeStreakCounterStyleKey by userProfilePreferences.homeStreakCounterStyle().collectAsStateWithLifecycle()
-        val homeStreakCounterStyle = HomeStreakCounterStyle.fromKey(homeStreakCounterStyleKey)
-        val homeHeroCtaModeKey by userProfilePreferences.homeHeroCtaMode().collectAsStateWithLifecycle()
-        val homeHeroCtaMode = HomeHeroCtaMode.fromKey(homeHeroCtaModeKey)
-        val homeHubRecentCardModeKey by userProfilePreferences.homeHubRecentCardMode().collectAsStateWithLifecycle()
-        val homeHubRecentCardMode = HomeHubRecentCardMode.fromKey(homeHubRecentCardModeKey)
-        val homeHeroModeKey by discoveryPreferences.homeHeroMode().collectAsStateWithLifecycle()
-        val homeHeroMode = eu.kanade.domain.ui.model.HomeHeroMode.fromKey(homeHeroModeKey)
-
-        val homeHeaderGreetingAlignRight by userProfilePreferences
-            .homeHeaderGreetingAlignRight()
-            .collectAsStateWithLifecycle()
-        val homeHeaderNicknameAlignRight by userProfilePreferences
-            .homeHeaderNicknameAlignRight()
-            .collectAsStateWithLifecycle()
-
-        val homeHeaderLayoutJson by userProfilePreferences.homeHeaderLayoutJson().collectAsStateWithLifecycle()
-        val homeHeaderLayout = remember(homeHeaderLayoutJson) {
-            userProfilePreferences.getHomeHeaderLayoutOrDefault()
+        LaunchedEffect(mangaScreenModel, showMangaSection) {
+            MangaHomeHubScreenModel.setInstance(mangaScreenModel)
+            if (showMangaSection) {
+                mangaScreenModel.startLiveUpdates()
+            }
+        }
+        LaunchedEffect(novelScreenModel, showNovelSection) {
+            NovelHomeHubScreenModel.setInstance(novelScreenModel)
+            if (showNovelSection) {
+                novelScreenModel.startLiveUpdates()
+            }
         }
 
-        val nicknameFontKey by userProfilePreferences.nicknameFont().collectAsStateWithLifecycle()
-        val nicknameFontSize by userProfilePreferences.nicknameFontSize().collectAsStateWithLifecycle()
-        val nicknameColorKey by userProfilePreferences.nicknameColor().collectAsStateWithLifecycle()
-        val nicknameCustomColorHex by userProfilePreferences.nicknameCustomColorHex().collectAsStateWithLifecycle()
-        val nicknameOutline by userProfilePreferences.nicknameOutline().collectAsStateWithLifecycle()
-        val nicknameOutlineWidth by userProfilePreferences.nicknameOutlineWidth().collectAsStateWithLifecycle()
-        val nicknameGlow by userProfilePreferences.nicknameGlow().collectAsStateWithLifecycle()
-        val nicknameEffectKey by userProfilePreferences.nicknameEffect().collectAsStateWithLifecycle()
-        val avatarFrameStyleKey by userProfilePreferences.avatarFrameStyle().collectAsStateWithLifecycle()
-        val homeBadgeStyleKey by userProfilePreferences.homeBadgeStyle().collectAsStateWithLifecycle()
-        val profileTitleKey by userProfilePreferences.profileTitle().collectAsStateWithLifecycle()
-
-        val nicknameStyle = remember(
-            nicknameFontKey,
-            nicknameFontSize,
-            nicknameColorKey,
-            nicknameOutline,
-            nicknameOutlineWidth,
-            nicknameGlow,
-            nicknameEffectKey,
-            nicknameCustomColorHex,
-        ) {
-            NicknameStyle(
-                font = NicknameFontPreset.fromKey(nicknameFontKey),
-                fontSize = nicknameFontSize.coerceIn(14, 36),
-                color = NicknameColorPreset.fromKey(nicknameColorKey),
-                outline = nicknameOutline,
-                outlineWidth = nicknameOutlineWidth,
-                glow = nicknameGlow,
-                effect = NicknameEffectPreset.fromKey(nicknameEffectKey),
-                customColorHex = nicknameCustomColorHex,
-            )
-        }
-
-        val greetingFontKey by userProfilePreferences.greetingFont().collectAsStateWithLifecycle()
-        val greetingColorKey by userProfilePreferences.greetingColor().collectAsStateWithLifecycle()
-        val greetingCustomColorHex by userProfilePreferences.greetingCustomColorHex().collectAsStateWithLifecycle()
-        val greetingFontSize by userProfilePreferences.greetingFontSize().collectAsStateWithLifecycle()
-        val greetingAlpha by userProfilePreferences.greetingAlpha().collectAsStateWithLifecycle()
-        val greetingDecorationKey by userProfilePreferences.greetingDecoration().collectAsStateWithLifecycle()
-        val greetingItalic by userProfilePreferences.greetingItalic().collectAsStateWithLifecycle()
-        val greetingStyle = remember(
-            greetingFontKey,
-            greetingColorKey,
-            greetingCustomColorHex,
-            greetingFontSize,
-            greetingAlpha,
-            greetingDecorationKey,
-            greetingItalic,
-        ) {
-            GreetingStyle(
-                font = NicknameFontPreset.fromKey(greetingFontKey),
-                color = NicknameColorPreset.fromKey(greetingColorKey),
-                customColorHex = greetingCustomColorHex,
-                fontSize = greetingFontSize.coerceIn(10, 26),
-                alpha = greetingAlpha.coerceIn(10, 100),
-                decoration = GreetingDecorationPreset.fromKey(greetingDecorationKey),
-                italic = greetingItalic,
-            )
-        }
-
-        val disableHomeHeaderScrollHide by uiPreferences.disableHomeHeaderScrollHide().collectAsStateWithLifecycle()
-
-        val showNameEditHint = shouldShowNicknameEditHint(
-            currentName = headerUserName,
-            isNameEdited = isNameEdited,
-        )
-
-        // PERF: report fully drawn when we have cached content on launch for faster perceived startup
-        val context = LocalContext.current
-        LaunchedEffect(headerState.isLoading) {
-            if (!headerState.isLoading && !hasReportedDrawn) {
+        LaunchedEffect(mangaState.isLoading, novelState.isLoading, hasReportedDrawn) {
+            if ((!mangaState.isLoading || !novelState.isLoading) && !hasReportedDrawn) {
                 try {
                     (context as? ComponentActivity)?.reportFullyDrawn()
                 } catch (e: Exception) {
-                    // Metrics-only call; some OEM ROMs (e.g. Samsung Android 9) throw
-                    // SecurityException from its internal broadcast — must not crash the app.
                     logcat(LogPriority.WARN, e) { "reportFullyDrawn failed" }
                 }
                 hasReportedDrawn = true
             }
         }
 
-        // Страховка расписания ленты «Для тебя»: идемпотентно (ExistingPeriodicWorkPolicy.UPDATE),
-        // покрывает первый запуск, dev-сборки (миграция 208f) и восстановление после очистки данных.
-        LaunchedEffect(Unit) {
-            eu.kanade.tachiyomi.data.discovery.DiscoveryUpdateJob.setupTask(context)
-            // Backfill после апгрейда: кэш старше миграции 58 хранит SOURCE-строки без
-            // привязки (source_id NULL) — на них direct open деградировал бы в шторку,
-            // пока ленту не обновили вручную. Разовый чек на версию приложения + тихая
-            // перегенерация при наличии непривязанных SOURCE-строк.
-            if (checkedBindingBackfillInProcess.compareAndSet(false, true)) {
-                eu.kanade.tachiyomi.data.discovery.scheduleDiscoveryBindingBackfill(
-                    discoveryPreferences,
-                    discoveryRepository,
-                    eu.kanade.tachiyomi.AppInfo.getVersionCode(),
-                ) { eu.kanade.tachiyomi.data.discovery.DiscoveryUpdateJob.backfillRefresh(context) }
-            }
-            if (discoveryPreferences.retirementResetVersion().get() <
-                eu.kanade.domain.discovery.service.DiscoveryPreferences.CURRENT_RETIREMENT_RESET_VERSION
-            ) {
-                val cleared = discoveryRepository.clearRetirementBlocks()
-                logcat { "[DiscoveryReset] cleared $cleared blocked titles" }
-                discoveryPreferences.retirementResetVersion().set(
-                    eu.kanade.domain.discovery.service.DiscoveryPreferences.CURRENT_RETIREMENT_RESET_VERSION,
-                )
-            }
-        }
-        // Per-media bootstrap: если лента активной вкладки никогда не генерировалась —
-        // one-shot сразу (фикс дыры: после успеха аниме манга/новеллы ждали бы до 24ч).
-        // Анти-шторм: повторная попытка не чаще DISCOVERY_BOOTSTRAP_RETRY_MS — при стойких
-        // неудачах (оффлайн, все ряды failed) свайп вкладок не перезапускает генерацию.
-        LaunchedEffect(selectedSection, profileSection, profileScreenModel) {
-            if (profileSection != selectedSection) return@LaunchedEffect
-            val mediaType = when (selectedSection) {
-                HomeHubSection.Anime -> tachiyomi.domain.discovery.model.DiscoveryMediaType.ANIME
-                HomeHubSection.Manga -> tachiyomi.domain.discovery.model.DiscoveryMediaType.MANGA
-                HomeHubSection.Novel -> tachiyomi.domain.discovery.model.DiscoveryMediaType.NOVEL
-            }
-            profileScreenModel.state
-                .map { Triple(it.isDiscoveryLoading, it.isDiscoveryRefreshing, it.discoveryPool.isEmpty()) }
-                .distinctUntilChanged()
-                .collectLatest { (isDiscoveryLoading, isDiscoveryRefreshing, isPoolEmpty) ->
-                    if (!discoveryPreferences.discoveryEnabled().get()) return@collectLatest
-                    val lastUpdatedAt = discoveryRepository.lastUpdatedAt(mediaType)
-                    val inventorySettledEmpty = !isDiscoveryLoading && !isDiscoveryRefreshing && isPoolEmpty
-                    val hasStrictFilters = discoveryPreferences.requiredGenres(mediaType).get().isNotBlank() ||
-                        discoveryPreferences.ignoredGenres(mediaType).get().isNotBlank() ||
-                        discoveryPreferences.releaseStatusFilter().get().isNotBlank()
-                    if (
-                        eu.kanade.tachiyomi.data.discovery.shouldBootstrapDiscoveryFeed(
-                            lastUpdatedAt = lastUpdatedAt,
-                            lastBootstrapAttemptAt = discoveryPreferences.bootstrapAttemptAt(mediaType).get(),
-                            hasEligibleVisibleItems = !inventorySettledEmpty,
-                            hasStrictUserFilters = hasStrictFilters,
+        eu.kanade.tachiyomi.ui.home.comick.ComickHomeContent(
+            mangaState = mangaState,
+            novelState = novelState,
+            updatesState = updatesState,
+            showManga = showMangaSection,
+            showNovel = showNovelSection,
+            onResumeMangaHero = { mangaScreenModel.readHeroChapter(context) },
+            onResumeNovelHero = {
+                val hero = novelState.hero
+                if (hero != null) {
+                    val chapterId = novelScreenModel.getHeroChapterId()
+                    if (chapterId != null) {
+                        navigator.push(
+                            eu.kanade.tachiyomi.ui.reader.novel.NovelReaderScreen(
+                                hero.entryId,
+                                chapterId,
+                            ),
                         )
-                    ) {
-                        discoveryPreferences.bootstrapAttemptAt(mediaType).set(System.currentTimeMillis())
-                        eu.kanade.tachiyomi.data.discovery.DiscoveryUpdateJob.bootstrap(context, mediaType)
+                    } else {
+                        navigator.push(eu.kanade.tachiyomi.ui.entries.novel.NovelScreen(hero.entryId))
                     }
                 }
-        }
-        var hiddenSnackItem by remember { mutableStateOf<HomeHubDiscoveryItem?>(null) }
-        // B2: теговый snackbar — (тег, число скрытых карточек, исходный медиатип для undo).
-        var tagSnack by remember {
-            mutableStateOf<Triple<String, Int, tachiyomi.domain.discovery.model.DiscoveryMediaType>?>(null)
-        }
-        val discoveryHideScope = rememberCoroutineScope()
-        LaunchedEffect(hiddenSnackItem, tagSnack) {
-            if (hiddenSnackItem != null || tagSnack != null) {
-                delay(4000)
-                hiddenSnackItem = null
-                tagSnack = null
-            }
-        }
-        val onDiscoveryHide: (HomeHubDiscoveryItem) -> Unit = { item ->
-            // mediaType берём из айтема, а не из текущей вкладки: snackbar переживает
-            // свайп между вкладками, и undo обязан целиться в исходный медиатип.
-            // Оптимистично убираем карточку и показываем snackbar мгновенно; запись в БД и
-            // негативный сигнал вкуса выполняются в фоне контроллером.
-            when (item.mediaType) {
-                tachiyomi.domain.discovery.model.DiscoveryMediaType.NOVEL ->
-                    novelScreenModel.hideDiscoveryItem(item)
-                tachiyomi.domain.discovery.model.DiscoveryMediaType.MANGA ->
-                    mangaScreenModel.hideDiscoveryItem(item)
-                tachiyomi.domain.discovery.model.DiscoveryMediaType.ANIME ->
-                    animeScreenModel.hideDiscoveryItem(item)
-            }
-            hiddenSnackItem = item
-        }
-        val onDiscoveryBlacklistTag: (HomeHubDiscoveryItem, String, Int) -> Unit = { item, tag, count ->
-            discoveryHideScope.launch {
-                discoveryRepository.blacklistTag(item.mediaType, tag)
-                tagSnack = Triple(tag, count, item.mediaType)
-            }
-        }
-        val onUndoHidden: () -> Unit = {
-            val snack = tagSnack
-            if (snack != null) {
-                tagSnack = null
-                discoveryHideScope.launch {
-                    discoveryRepository.unblacklistTag(snack.third, snack.first)
-                }
-            } else {
-                val item = hiddenSnackItem
-                hiddenSnackItem = null
-                if (item != null) {
-                    when (item.mediaType) {
-                        tachiyomi.domain.discovery.model.DiscoveryMediaType.NOVEL ->
-                            novelScreenModel.restoreHiddenTeaserItem(item)
-                        tachiyomi.domain.discovery.model.DiscoveryMediaType.MANGA ->
-                            mangaScreenModel.restoreHiddenTeaserItem(item)
-                        tachiyomi.domain.discovery.model.DiscoveryMediaType.ANIME ->
-                            animeScreenModel.restoreHiddenTeaserItem(item)
+            },
+            onRefreshDiscovery = { filter ->
+                when (filter) {
+                    eu.kanade.tachiyomi.ui.home.comick.ComickMediaFilter.ALL -> {
+                        if (showMangaSection) mangaScreenModel.rotateOrRefreshDiscovery()
+                        if (showNovelSection) novelScreenModel.rotateOrRefreshDiscovery()
+                    }
+                    eu.kanade.tachiyomi.ui.home.comick.ComickMediaFilter.MANGA -> {
+                        mangaScreenModel.rotateOrRefreshDiscovery()
+                    }
+                    eu.kanade.tachiyomi.ui.home.comick.ComickMediaFilter.NOVEL -> {
+                        novelScreenModel.rotateOrRefreshDiscovery()
                     }
                 }
-            }
-        }
-        val currentTagSnack = tagSnack
-        val hiddenSnackText = when {
-            currentTagSnack != null -> stringResource(
-                AYMR.strings.for_you_tag_blacklist_undo,
-                currentTagSnack.second,
-                currentTagSnack.first,
-            )
-            hiddenSnackItem != null -> stringResource(AYMR.strings.for_you_hidden_snackbar)
-            else -> null
-        }
-
-        val photoPickerLauncher = rememberLauncherForActivityResult(
-            ActivityResultContracts.GetContent(),
-        ) { uri ->
-            uri?.let { profileScreenModel.updateUserAvatar(it.toString()) }
-        }
-
-        var showNameDialog by remember { mutableStateOf(false) }
-        var showGreetingDialog by remember { mutableStateOf(false) }
-        var showStreakStyleDialog by remember { mutableStateOf(false) }
-        if (showStreakStyleDialog) {
-            HomeStreakStyleDialog(
-                currentStyle = homeStreakCounterStyle,
-                onDismiss = { showStreakStyleDialog = false },
-                onConfirm = { selectedStyle ->
-                    userProfilePreferences.homeStreakCounterStyle().set(selectedStyle.key)
-                    showStreakStyleDialog = false
-                },
-            )
-        }
-
-        // Do not persist collapsed header position across app relaunches.
-        val headerOffsetPxState = remember { mutableFloatStateOf(0f) }
-        val headerHeightPxState = remember { mutableIntStateOf(0) }
-        var scrollResetToken by rememberSaveable { mutableIntStateOf(0) }
-
-        val currentDisableHeaderScrollHide by rememberUpdatedState(disableHomeHeaderScrollHide)
-        val currentSelectedSection by rememberUpdatedState(selectedSection)
-        val onScrollSignal: (HomeHubSection, Float, Boolean) -> Unit = remember {
-            { section, deltaY, atTop ->
-                if (!currentDisableHeaderScrollHide && section == currentSelectedSection) {
-                    headerOffsetPxState.floatValue = resolveHomeHubHeaderOffset(
-                        currentOffsetPx = headerOffsetPxState.floatValue,
-                        deltaY = deltaY,
-                        maxOffsetPx = headerHeightPxState.intValue.toFloat(),
-                        isAtTop = atTop,
-                    )
-                }
-            }
-        }
-
-        // PERF: Keep a stable bridge state so `tabs` is NOT rebuilt on every section switch,
-        // scrollResetToken bump, or search query edit. Rebuilding TabContent lambdas mid-swipe
-        // forced TabbedScreenAurora + HorizontalPager to recompose right at the 50% drag mark.
-        val pagerBridge = remember {
-            HomeHubPagerBridgeState(
-                initialSection = selectedSection,
-                initialHeroCtaMode = homeHeroCtaMode,
-                initialRecentCardMode = homeHubRecentCardMode,
-                initialHeroMode = homeHeroMode,
-            )
-        }
-        pagerBridge.activeSection = selectedSection
-        pagerBridge.scrollResetToken = scrollResetToken
-        pagerBridge.animeSearchQuery = animeSearchQuery
-        pagerBridge.mangaSearchQuery = mangaSearchQuery
-        pagerBridge.novelSearchQuery = novelSearchQuery
-        pagerBridge.heroCtaMode = homeHeroCtaMode
-        pagerBridge.recentCardMode = homeHubRecentCardMode
-        pagerBridge.heroMode = homeHeroMode
-        pagerBridge.hiddenSnackbar = hiddenSnackText
-        pagerBridge.onUndoHidden = onUndoHidden
-        pagerBridge.onDiscoveryHide = onDiscoveryHide
-        pagerBridge.onDiscoveryBlacklistTag = onDiscoveryBlacklistTag
-        pagerBridge.onScrollSignal = onScrollSignal
-
-        val tabs = remember(sections, animeScreenModel, mangaScreenModel, novelScreenModel, pagerBridge) {
-            sections.map { section ->
-                when (section) {
-                    HomeHubSection.Anime -> TabContent(
-                        titleRes = AYMR.strings.label_anime,
-                        searchEnabled = true,
-                        content = { contentPadding, _ ->
-                            AnimeHomeHub(
-                                contentPadding = contentPadding,
-                                searchQuery = pagerBridge.animeSearchQuery,
-                                heroCtaMode = pagerBridge.heroCtaMode,
-                                recentCardMode = pagerBridge.recentCardMode,
-                                heroMode = pagerBridge.heroMode,
-                                hiddenSnackbar = pagerBridge.hiddenSnackbar,
-                                onUndoHidden = { pagerBridge.onUndoHidden() },
-                                onDiscoveryLongClick = { pagerBridge.onDiscoveryHide(it) },
-                                onDiscoveryBlacklistTag = { item, tag, count ->
-                                    pagerBridge.onDiscoveryBlacklistTag(item, tag, count)
-                                },
-                                onDiscoveryItemFocused = { animeScreenModel.markDiscoveryItemShown(it) },
-                                activeSection = pagerBridge.activeSection,
-                                scrollResetToken = pagerBridge.scrollResetToken,
-                                onScrollSignal = pagerBridge.onScrollSignal,
-                                providedScreenModel = animeScreenModel,
-                            )
-                        },
-                    )
-                    HomeHubSection.Manga -> TabContent(
-                        titleRes = AYMR.strings.label_manga,
-                        searchEnabled = true,
-                        content = { contentPadding, _ ->
-                            MangaHomeHub(
-                                contentPadding = contentPadding,
-                                searchQuery = pagerBridge.mangaSearchQuery,
-                                heroCtaMode = pagerBridge.heroCtaMode,
-                                recentCardMode = pagerBridge.recentCardMode,
-                                heroMode = pagerBridge.heroMode,
-                                hiddenSnackbar = pagerBridge.hiddenSnackbar,
-                                onUndoHidden = { pagerBridge.onUndoHidden() },
-                                onDiscoveryLongClick = { pagerBridge.onDiscoveryHide(it) },
-                                onDiscoveryBlacklistTag = { item, tag, count ->
-                                    pagerBridge.onDiscoveryBlacklistTag(item, tag, count)
-                                },
-                                onDiscoveryItemFocused = { mangaScreenModel.markDiscoveryItemShown(it) },
-                                activeSection = pagerBridge.activeSection,
-                                scrollResetToken = pagerBridge.scrollResetToken,
-                                onScrollSignal = pagerBridge.onScrollSignal,
-                                providedScreenModel = mangaScreenModel,
-                            )
-                        },
-                    )
-                    HomeHubSection.Novel -> TabContent(
-                        titleRes = AYMR.strings.label_novel,
-                        searchEnabled = true,
-                        content = { contentPadding, _ ->
-                            NovelHomeHub(
-                                contentPadding = contentPadding,
-                                searchQuery = pagerBridge.novelSearchQuery,
-                                heroCtaMode = pagerBridge.heroCtaMode,
-                                recentCardMode = pagerBridge.recentCardMode,
-                                heroMode = pagerBridge.heroMode,
-                                hiddenSnackbar = pagerBridge.hiddenSnackbar,
-                                onUndoHidden = { pagerBridge.onUndoHidden() },
-                                onDiscoveryLongClick = { pagerBridge.onDiscoveryHide(it) },
-                                onDiscoveryBlacklistTag = { item, tag, count ->
-                                    pagerBridge.onDiscoveryBlacklistTag(item, tag, count)
-                                },
-                                onDiscoveryItemFocused = { novelScreenModel.markDiscoveryItemShown(it) },
-                                activeSection = pagerBridge.activeSection,
-                                scrollResetToken = pagerBridge.scrollResetToken,
-                                onScrollSignal = pagerBridge.onScrollSignal,
-                                providedScreenModel = novelScreenModel,
-                            )
-                        },
-                    )
-                }
-            }.toPersistentList()
-        }
-
-        val initialIndex = resolveHomeHubSectionIndex(sections, selectedSection)
-        val pagerState = rememberPagerState(initialPage = initialIndex) { tabs.size }
-        val isLowRamDevice = remember(context) {
-            DeviceUtil.isLowRamDevice(context.applicationContext ?: context)
-        }
-        val beyondViewportPageCount = remember(tabs.size, isLowRamDevice) {
-            resolveHomeHubBeyondViewportPageCount(
-                tabCount = tabs.size,
-                isLowRamDevice = isLowRamDevice,
-            )
-        }
-        val tabRibbonSpec = remember { homeHubTabRibbonAnimationSpec() }
-        var pendingTabTargetPage by remember { mutableStateOf<Int?>(null) }
-        var activeTabScrollJob by remember { mutableStateOf<Job?>(null) }
-
-        // Sync external section list / preference changes to the pager without fighting
-        // in-flight user drags or tap-initiated ribbon animations.
-        LaunchedEffect(sections, selectedSection, pagerState) {
-            val targetIndex = resolveHomeHubSectionIndex(sections, selectedSection)
-            if (
-                targetIndex in tabs.indices &&
-                pagerState.currentPage != targetIndex &&
-                pendingTabTargetPage == null &&
-                !pagerState.isScrollInProgress
-            ) {
-                pagerState.scrollToPage(targetIndex)
-            }
-        }
-
-        // Commit selectedSection, scroll reset, and header expansion ONLY when the pager
-        // settles (not mid-swipe at the 50% drag mark) to keep gestures 100% glitch-free.
-        var previousPage by rememberSaveable { mutableIntStateOf(initialIndex) }
-        LaunchedEffect(pagerState, sections) {
-            if (sections.isEmpty()) return@LaunchedEffect
-            snapshotFlow {
-                Triple(pagerState.settledPage, pagerState.isScrollInProgress, pagerState.currentPage)
-            }.collect { (settledPage, isScrollInProgress, _) ->
-                if (isScrollInProgress && pendingTabTargetPage != null && activeTabScrollJob?.isActive != true) {
-                    // User grabbed the pager manually — hand control back immediately.
-                    pendingTabTargetPage = null
-                }
-                if (
-                    shouldCommitSettledHomeHubSection(
-                        settledPage = settledPage,
-                        isScrollInProgress = isScrollInProgress,
-                        pendingTargetPage = pendingTabTargetPage,
-                        lastIndex = sections.lastIndex,
-                    )
-                ) {
-                    if (shouldResetHomeHubScroll(previousPage, settledPage)) {
-                        scrollResetToken += 1
-                        headerOffsetPxState.floatValue = 0f
-                    }
-                    previousPage = settledPage
-                    pendingTabTargetPage = null
-                    sections.getOrNull(settledPage)?.let { settledSection ->
-                        if (selectedSection != settledSection) {
-                            selectedSection = settledSection
-                        }
-                    }
-                }
-            }
-        }
-
-        val onSectionSelected: (Int) -> Unit = remember(sections, pagerState, scope, tabRibbonSpec) {
-            { index ->
-                val effectiveCurrent = pendingTabTargetPage ?: pagerState.currentPage
-                if (shouldSwitchHomeHubSection(effectiveCurrent, index, sections.lastIndex)) {
-                    pendingTabTargetPage = index
-                    activeTabScrollJob?.cancel()
-                    activeTabScrollJob = scope.launch {
-                        try {
-                            pagerState.animateScrollToPage(
-                                page = index,
-                                animationSpec = tabRibbonSpec,
-                            )
-                        } finally {
-                            // Clear even if a user drag cancelled this job while isScrollInProgress
-                            // remained true; newer taps already updated pendingTabTargetPage != index.
-                            if (pendingTabTargetPage == index) {
-                                pendingTabTargetPage = null
-                            }
-                            if (activeTabScrollJob === coroutineContext[Job]) {
-                                activeTabScrollJob = null
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        val displayedTabIndex = resolveHomeHubDisplayedTabIndex(
-            settledPage = pagerState.settledPage,
-            currentPage = pagerState.currentPage,
-            pendingTargetPage = pendingTabTargetPage,
-            lastIndex = sections.lastIndex,
+            },
         )
-        val appHaptics = LocalAppHaptics.current
-        val headerOffsetPxProvider: () -> Float = remember(headerOffsetPxState) {
-            { headerOffsetPxState.floatValue }
-        }
-        val onHeaderHeightMeasured: (Int) -> Unit = remember(headerHeightPxState, headerOffsetPxState) {
-            { measuredHeight ->
-                if (measuredHeight > 0 && headerHeightPxState.intValue != measuredHeight) {
-                    headerHeightPxState.intValue = measuredHeight
-                    val clamped = headerOffsetPxState.floatValue.coerceIn(0f, measuredHeight.toFloat())
-                    if (headerOffsetPxState.floatValue != clamped) {
-                        headerOffsetPxState.floatValue = clamped
-                    }
-                }
-            }
-        }
-        val onHeaderAvatarClick: () -> Unit = remember(appHaptics, photoPickerLauncher) {
-            {
-                appHaptics.tap()
-                photoPickerLauncher.launch("image/*")
-            }
-        }
-        val onHeaderNameClick: () -> Unit = remember(appHaptics) {
-            {
-                appHaptics.tap()
-                showNameDialog = true
-            }
-        }
-        val onHeaderGreetingClick: () -> Unit = remember(appHaptics) {
-            {
-                appHaptics.tap()
-                showGreetingDialog = true
-            }
-        }
-        val onHeaderStreakClick: () -> Unit = remember(appHaptics) {
-            {
-                appHaptics.tap()
-                showStreakStyleDialog = true
-            }
-        }
-
-        // Stack: home content (render-effect blurred while the nickname editor is open)
-        // followed by the nickname editor overlay. The blur is applied directly to the
-        // home layer, so everything under the editor window is genuinely blurred.
-        Box(modifier = Modifier.fillMaxSize()) {
-            val homeContent: @Composable () -> Unit = {
-                TabbedScreenAurora(
-                    titleRes = null,
-                    tabs = tabs,
-                    state = pagerState,
-                    mangaSearchQuery = mangaSearchQuery,
-                    onChangeMangaSearchQuery = { mangaSearchQuery = it },
-                    animeSearchQuery = when (sections.getOrNull(displayedTabIndex)) {
-                        HomeHubSection.Novel -> novelSearchQuery
-                        else -> animeSearchQuery
-                    },
-                    onChangeAnimeSearchQuery = {
-                        when (sections.getOrNull(displayedTabIndex)) {
-                            HomeHubSection.Novel -> novelSearchQuery = it
-                            else -> animeSearchQuery = it
-                        }
-                    },
-                    isMangaTab = { index -> sections.getOrNull(index) == HomeHubSection.Manga },
-                    showCompactHeader = true,
-                    showTabs = false,
-                    applyStatusBarsPadding = false,
-                    instantTabSwitching = false,
-                    beyondViewportPageCount = beyondViewportPageCount,
-                    backgroundOverlay = {
-                        eu.kanade.presentation.easteregg.crystal.CrystalSilkBackdrop(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(340.dp)
-                                .align(Alignment.TopCenter),
-                            openCanvas = true,
-                        )
-                    },
-                    extraHeaderContent = {
-                        HomeHubPinnedHeader(
-                            headerOffsetPxProvider = headerOffsetPxProvider,
-                            onHeightMeasured = onHeaderHeightMeasured,
-                            greeting = headerGreeting,
-                            userName = headerDisplayUserName,
-                            userAvatar = headerUserAvatar,
-                            avatarFrameStyleKey = avatarFrameStyleKey,
-                            homeBadgeStyleKey = homeBadgeStyleKey,
-                            profileTitleKey = profileTitleKey,
-                            nicknameStyle = nicknameStyle,
-                            greetingStyle = greetingStyle,
-                            showGreeting = showHomeGreeting && headerGreetingReady,
-                            showNameEditHint = showNameEditHint,
-                            currentStreak = currentStreak,
-                            showStreak = showHomeStreak,
-                            streakStyle = homeStreakCounterStyle,
-                            greetingAlignRight = homeHeaderGreetingAlignRight,
-                            nicknameAlignRight = homeHeaderNicknameAlignRight,
-                            homeHeaderLayout = homeHeaderLayout,
-                            tabs = tabs,
-                            selectedIndex = displayedTabIndex,
-                            onTabSelected = onSectionSelected,
-                            onAvatarClick = onHeaderAvatarClick,
-                            onNameClick = onHeaderNameClick,
-                            onGreetingClick = onHeaderGreetingClick,
-                            onStreakClick = onHeaderStreakClick,
-                        )
-                    },
-                )
-            }
-            homeContent()
-
-            // Studio editors (nickname + greeting): installed into the Home overlay host,
-            // which is rendered OUTSIDE the tabs' hazeSource so haze blur can target only
-            // the content under the frosted panel.
-            val homeOverlayHost = LocalHomeOverlayHost.current
-            val homeHazeState = LocalHomeHazeState.current
-            val headerGreetingText = stringResource(headerGreeting)
-            val studioOverlay: @Composable () -> Unit = {
-                if (showNameDialog) {
-                    val currentName = headerUserName.ifBlank { resolveHomeHubDefaultNickname(profileSection) }
-                    NameDialog(
-                        hazeState = if (homeOverlayHost != null) homeHazeState else null,
-                        currentName = currentName,
-                        currentStyle = nicknameStyle,
-                        onDismiss = { showNameDialog = false },
-                        onConfirm = { newName, newStyle ->
-                            if (newName != currentName) {
-                                profileScreenModel.updateUserName(newName)
-                            }
-                            userProfilePreferences.nicknameFont().set(newStyle.font.key)
-                            userProfilePreferences.nicknameFontSize().set(newStyle.fontSize.coerceIn(14, 36))
-                            userProfilePreferences.nicknameColor().set(newStyle.color.key)
-                            userProfilePreferences.nicknameCustomColorHex().set(newStyle.customColorHex)
-                            userProfilePreferences.nicknameOutline().set(newStyle.outline)
-                            userProfilePreferences.nicknameOutlineWidth().set(newStyle.outlineWidth.coerceIn(1, 8))
-                            userProfilePreferences.nicknameGlow().set(newStyle.glow)
-                            userProfilePreferences.nicknameEffect().set(newStyle.effect.key)
-                            showNameDialog = false
-                        },
-                    )
-                }
-                if (showGreetingDialog) {
-                    GreetingStyleDialog(
-                        hazeState = if (homeOverlayHost != null) homeHazeState else null,
-                        currentGreeting = headerGreetingText,
-                        currentStyle = greetingStyle,
-                        onDismiss = { showGreetingDialog = false },
-                        onConfirm = { newStyle ->
-                            userProfilePreferences.greetingFont().set(newStyle.font.key)
-                            userProfilePreferences.greetingColor().set(newStyle.color.key)
-                            userProfilePreferences.greetingCustomColorHex().set(newStyle.customColorHex)
-                            userProfilePreferences.greetingFontSize().set(newStyle.fontSize.coerceIn(10, 26))
-                            userProfilePreferences.greetingAlpha().set(newStyle.alpha.coerceIn(10, 100))
-                            userProfilePreferences.greetingDecoration().set(newStyle.decoration.key)
-                            userProfilePreferences.greetingItalic().set(newStyle.italic)
-                            showGreetingDialog = false
-                        },
-                    )
-                }
-            }
-            val currentStudioOverlay by rememberUpdatedState(studioOverlay)
-            if (homeOverlayHost != null) {
-                DisposableEffect(homeOverlayHost) {
-                    homeOverlayHost.value = { currentStudioOverlay() }
-                    onDispose { homeOverlayHost.value = null }
-                }
-            } else {
-                // Fallback: render inline (no backdrop blur, dim scrim only).
-                studioOverlay()
-            }
-        }
     }
 }
 

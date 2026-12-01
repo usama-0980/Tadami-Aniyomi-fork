@@ -133,7 +133,7 @@ data object MoreTab : Tab {
                 }
             }
         }
-        val showReelsEntry = showReelsVideoFeed && targetReelsSourceId != null
+        val showReelsEntry = false
 
         // «More» menu customization: which entries exist right now, and how the user ordered them.
         val moreMenuOrder by uiPreferences.moreMenuOrder().preferenceCollectAsState()

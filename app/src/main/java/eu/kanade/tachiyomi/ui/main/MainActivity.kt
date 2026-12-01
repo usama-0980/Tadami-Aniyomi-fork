@@ -208,6 +208,19 @@ class MainActivity : BaseActivity() {
 
         super.onCreate(savedInstanceState)
 
+        // Disable anime streaming & reels entry points (Manga & Novel only mode)
+        Injekt.get<UiPreferences>().apply {
+            if (showAnimeSection().get()) showAnimeSection().set(false)
+            if (showReelsVideoFeed().get()) showReelsVideoFeed().set(false)
+            if (showReelsInLibrary().get()) showReelsInLibrary().set(false)
+            if (startScreen().get() == eu.kanade.domain.ui.model.StartScreen.ANIME) {
+                startScreen().set(eu.kanade.domain.ui.model.StartScreen.HOME)
+            }
+            if (!showMangaSection().get() && !showNovelSection().get()) {
+                showMangaSection().set(true)
+            }
+        }
+
         // A recreated activity may come back directly in PiP; the process-wide flag must
         // not keep suppressing the reels fullscreen rotation from a previous instance.
         ReelsPip.updatePictureInPictureMode(isInPictureInPictureMode)
