@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.home
 
-import android.graphics.Color as AndroidColor
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.graphics.res.animatedVectorResource
@@ -115,6 +114,7 @@ import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.time.LocalDate
 import kotlin.math.roundToInt
+import android.graphics.Color as AndroidColor
 
 internal enum class HomeHubSection {
     Anime,
