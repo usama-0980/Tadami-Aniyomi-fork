@@ -1,0 +1,63 @@
+name: Sign Built APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Workflow run ID containing the unsigned arm64-v8a APK artifact"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download unsigned APK artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p apk_in apk_out
+          gh run download "${{ inputs.run_id }}" -R "${{ github.repository }}" -D apk_in
+          find apk_in -type f -name "*.apk"
+
+      - name: Sign APK with Android SDK apksigner
+        run: |
+          set -euo pipefail
+          APK_IN=$(find apk_in -type f -name "*.apk" | head -n 1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name "zipalign" | sort -V | tail -n 1)
+
+          keytool -genkeypair -v \
+            -keystore release.keystore \
+            -storetype PKCS12 \
+            -alias tadami \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass tadami123 \
+            -keypass tadami123 \
+            -dname "CN=Tadami, OU=Comick, O=Tadami, L=Unknown, ST=Unknown, C=US"
+
+          "$ZIPALIGN" -p -f 4 "$APK_IN" apk_out/aligned.apk
+          "$APKSIGNER" sign \
+            --ks release.keystore \
+            --ks-key-alias tadami \
+            --ks-pass pass:tadami123 \
+            --key-pass pass:tadami123 \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out apk_out/tadami-comick-arm64-v8a-signed.apk \
+            apk_out/aligned.apk
+          rm -f apk_out/aligned.apk
+          "$APKSIGNER" verify --print-certs apk_out/tadami-comick-arm64-v8a-signed.apk
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tadami-comick-arm64-v8a-signed
+          path: apk_out/tadami-comick-arm64-v8a-signed.apk
